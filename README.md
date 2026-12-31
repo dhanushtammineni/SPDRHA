@@ -8,6 +8,10 @@ shows hazards near the driver or along a selected route.
 
 ## Architecture
 
+SPDRHA runs motion detection on the phone. Its backend is deployed on
+**Google Cloud Platform (GCP)**, where it combines reports from different
+devices and serves hazard locations to the map app.
+
 ```mermaid
 flowchart TD
     subgraph Phone["Android detector (root app)"]
@@ -16,7 +20,7 @@ flowchart TD
         GPS[Location] --> Filter
         Filter --> Queue[(SQLite queue)]
     end
-    subgraph Server["irads-backend"]
+    subgraph Server["Backend on Google Cloud Platform (GCP)"]
         API[FastAPI] <-->|Rate limits| Redis[(Redis)]
         API -->|New reports| Kafka[Kafka]
         Kafka --> Worker[Python consumer]
@@ -40,9 +44,7 @@ flowchart TD
    keeping the full sensor window on the device.
 3. **Decide what appears on the map.** FastAPI authenticates and rate-limits
    uploads, then publishes them to Kafka. A consumer stores each raw report.
-   Under the current provisional rule, a single report with at least **70%
-   model confidence** qualifies for the map. Confirmation does not require
-   another driver to verify the hazard.
+   Reports with a model confidence of **70% or higher** qualify for the map.
 4. **Combine repeat sightings.** PostGIS finds the nearest active hazard of
    the same type within **15 metres**. A match updates its report count and
    average confidence. Otherwise, the consumer creates a new marker.
@@ -50,24 +52,3 @@ flowchart TD
 For example, two qualifying pothole reports 8 metres apart produce one
 marker. A speed breaker at the same spot gets its own marker. The map app
 can query these markers by distance from the driver or from a route.
-
-**Development warning:** The root `App.tsx` clears unsynced reports on startup.
-Restarting the app can discard pending uploads.
-
-## Run the Android detector
-
-Use a physical Android phone and an Expo development build. Expo Go lacks
-the native TensorFlow Lite module.
-
-1. From the repository root, run `npm ci`.
-2. For uploads, set `API_BASE_URL` in `src/storage/syncService.ts` to the
-   FastAPI address reachable from the phone. The current value is a local
-   network address. The backend runs separately.
-3. With EAS CLI installed and signed in, run `npm run build:android:dev`
-   and install the resulting APK on the phone.
-4. Run `npm run start:dev`. Open the build on the same network as the
-   development machine and grant location access.
-
-After changing the model or normalization values, run
-`npm run verify:model-assets` to check that the files in `assets/models/`
-match the backend copies.
